@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { syncTasksToMicrosoft, deleteTaskFromMicrosoft } from "@/lib/microsoft/syncTasks";
+import { REAUTH } from "@/lib/microsoft/types";
 import { setTaskPin, importTaskPins } from "@/lib/data/taskPins";
 import type { PinnedTask } from "@/lib/data/taskPinQueries";
 import type { CalendarEvent, CalendarResult } from "@/lib/google/types";
@@ -49,9 +50,15 @@ function pad(n: number) {
 // Reads go through Route Handlers rather than Server Actions. Server Actions
 // are queued and execute sequentially, so fetching data through them makes the
 // dashboard's on-mount requests wait on one another instead of running together.
+class HttpError extends Error {
+  constructor(readonly status: number, url: string) {
+    super(`${url} responded ${status}`);
+  }
+}
+
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url} responded ${res.status}`);
+  if (!res.ok) throw new HttpError(res.status, url);
   return res.json();
 }
 
@@ -424,6 +431,9 @@ export default function Dashboard({
   }
 
   const [tasks, setTasks] = useState<Task[]>([]);
+  // Microsoft no longer accepts the saved sign-in (see getAccessToken): the
+  // To-do card offers to reconnect instead of showing an empty list.
+  const [microsoftNeedsReconnect, setMicrosoftNeedsReconnect] = useState(false);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const addInputRef = useRef<HTMLInputElement>(null);
@@ -471,7 +481,7 @@ export default function Dashboard({
     const task = tasks[i];
     setTasks((prev) => prev.filter((_, idx) => idx !== i));
     persistPin(task, false);
-    if (microsoftConnected && task.msId) deleteTaskFromMicrosoft(task.msId);
+    if (microsoftConnected && task.msId) deleteTaskFromMicrosoft(task.msId).catch(console.error);
   }
 
   function startRename(i: number) {
@@ -552,6 +562,7 @@ export default function Dashboard({
       .catch((err) => {
         // Say so, rather than let a failed load pass for an empty list.
         console.error("Failed to load tasks", err);
+        if (err instanceof HttpError && err.status === 401) setMicrosoftNeedsReconnect(true);
         setSyncStatus("error");
       });
   }, []);
@@ -580,6 +591,7 @@ export default function Dashboard({
           skipNextSync.current = true;
           setTasks((prev) => prev.map((t) => (t.msId ? t : { ...t, msId: msIdByName.get(t.name) })));
         }
+        if (result.error === REAUTH) setMicrosoftNeedsReconnect(true);
         setSyncStatus(result.success ? "success" : "error");
       } catch (err) {
         console.error("[task sync]", err);
@@ -1413,7 +1425,7 @@ export default function Dashboard({
                   </div>
                 )}
               </div>
-              {microsoftConnected ? (
+              {microsoftConnected && !microsoftNeedsReconnect ? (
                 <>
                   {starredTasks.length > 0 ? (
                     <>
@@ -1463,10 +1475,14 @@ export default function Dashboard({
                 </>
               ) : (
                 <div className="todo-connect-prompt">
-                  <p className="todo-connect-msg">Connect Microsoft To Do to manage your tasks — they&apos;ll sync across all your devices.</p>
+                  <p className="todo-connect-msg">
+                    {microsoftNeedsReconnect
+                      ? "Microsoft stopped accepting LifeOS’s sign-in, so tasks can’t load or save. They’re still safe in To Do."
+                      : "Connect Microsoft To Do to manage your tasks — they’ll sync across all your devices."}
+                  </p>
                   <a href="/auth/microsoft" className="connect-btn">
                     <MicrosoftLogo />
-                    Connect Microsoft To Do
+                    {microsoftNeedsReconnect ? "Reconnect Microsoft To Do" : "Connect Microsoft To Do"}
                   </a>
                 </div>
               )}
@@ -1795,15 +1811,24 @@ export default function Dashboard({
       ) : screen === "tasks" ? (
         /* ===== TASKS SCREEN ===== */
         <div className="page">
-          {!microsoftConnected ? (
+          {!microsoftConnected || microsoftNeedsReconnect ? (
             <div className="tasks-connect-wall">
               <div className="tasks-connect-inner">
                 <ChecklistIcon />
-                <h2 className="tasks-connect-title">Tasks require Microsoft To Do</h2>
-                <p className="tasks-connect-msg">Your tasks are stored in Microsoft To Do and sync across all your devices. Connect your account to get started.</p>
+                {microsoftNeedsReconnect ? (
+                  <>
+                    <h2 className="tasks-connect-title">Reconnect Microsoft To Do</h2>
+                    <p className="tasks-connect-msg">Microsoft stopped accepting LifeOS&apos;s sign-in, so your tasks can&apos;t load or save. They&apos;re still safe in To Do. Reconnect to bring them back.</p>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="tasks-connect-title">Tasks require Microsoft To Do</h2>
+                    <p className="tasks-connect-msg">Your tasks are stored in Microsoft To Do and sync across all your devices. Connect your account to get started.</p>
+                  </>
+                )}
                 <a href="/auth/microsoft" className="connect-btn">
                   <MicrosoftLogo />
-                  Connect Microsoft To Do
+                  {microsoftNeedsReconnect ? "Reconnect Microsoft To Do" : "Connect Microsoft To Do"}
                 </a>
               </div>
             </div>

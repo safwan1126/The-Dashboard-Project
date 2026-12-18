@@ -1,7 +1,8 @@
 "use server";
 
-import { getAccessToken } from "./getAccessToken";
+import { MicrosoftAuthError, getAccessToken } from "./getAccessToken";
 import { LIST_NAME, TODO_LISTS as GRAPH, findListId, graphGetAll } from "./graph";
+import { REAUTH } from "./types";
 
 type Task = { msId?: string; name: string; time: string; done: boolean; starred: boolean };
 
@@ -46,7 +47,15 @@ export async function deleteTaskFromMicrosoft(taskId: string): Promise<void> {
 }
 
 export async function syncTasksToMicrosoft(tasks: Task[]): Promise<SyncResult> {
-  const accessToken = await getAccessToken();
+  let accessToken: string | null;
+  try {
+    accessToken = await getAccessToken();
+  } catch (err) {
+    // Reported as a value: an error thrown from a Server Action reaches the
+    // client stripped of its type.
+    if (err instanceof MicrosoftAuthError) return { success: false, error: REAUTH };
+    throw err;
+  }
   if (!accessToken) return { success: false, error: "Not connected to Microsoft" };
 
   try {

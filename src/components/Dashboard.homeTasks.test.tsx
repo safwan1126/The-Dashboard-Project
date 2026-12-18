@@ -74,6 +74,37 @@ afterEach(() => {
   localStorage.clear();
 });
 
+describe("a saved Microsoft sign-in that no longer works", () => {
+  it("asks to reconnect instead of showing an empty list", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/tasks")) {
+        return new Response(JSON.stringify({ error: "microsoft_reauth" }), {
+          status: 401, headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <Dashboard
+        email="test@example.com"
+        name="Test"
+        microsoftConnected
+        googleConnected={false}
+        initialHabits={[]}
+        initialHabitCompletions={[]}
+        initialNotes={[]}
+        initialPomo={parsePomoState(undefined)}
+      />
+    );
+
+    const link = await screen.findByRole("link", { name: /reconnect microsoft to do/i });
+    expect(link).toHaveAttribute("href", "/auth/microsoft");
+    expect(screen.queryByRole("button", { name: /add task/i })).not.toBeInTheDocument();
+  });
+});
+
 describe("adding tasks on Home", () => {
   it("keeps tasks typed before the first load arrives", async () => {
     const user = userEvent.setup();

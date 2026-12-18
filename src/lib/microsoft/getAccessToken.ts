@@ -1,5 +1,21 @@
 import { createClient } from "@/lib/supabase/server";
 
+/**
+ * Microsoft refused the saved sign-in: the refresh token has expired or been
+ * revoked (`invalid_grant`), or the app's own credentials were rejected
+ * (`invalid_client`, e.g. an expired client secret). Either way nothing can
+ * reach To Do until the user reconnects, or the secret is renewed.
+ */
+export class MicrosoftAuthError extends Error {
+  constructor(readonly code: string) {
+    super(`Microsoft refused the saved sign-in (${code})`);
+    this.name = "MicrosoftAuthError";
+  }
+}
+
+// Null when the user has never connected Microsoft. Throws when there is a
+// saved sign-in that no longer works: returning null there used to make a dead
+// connection look like an empty task list, and every sync fail silently.
 export async function getAccessToken(): Promise<string | null> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -30,8 +46,15 @@ export async function getAccessToken(): Promise<string | null> {
     }
   );
 
-  const tokens = await res.json();
-  if (!res.ok || !tokens.access_token) return null;
+  const tokens = await res.json().catch(() => ({}));
+  if (!res.ok || !tokens.access_token) {
+    const code: string = tokens.error ?? `http_${res.status}`;
+    // The description says which (expired, revoked, bad secret); it carries
+    // no secrets of its own.
+    console.error("[getAccessToken] refresh refused:", code, tokens.error_description);
+    if (res.status === 400 || res.status === 401) throw new MicrosoftAuthError(code);
+    throw new Error(`Microsoft token endpoint responded ${res.status} (${code})`);
+  }
 
   // Save the new refresh token (Microsoft rotates it each time)
   if (tokens.refresh_token) {
