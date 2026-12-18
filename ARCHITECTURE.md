@@ -40,10 +40,11 @@ the account menu (the avatar, top right):
 
 | Screen | What it does |
 | --- | --- |
-| **Home** | The dashboard grid: profile, to-do widget, quick note, live clock, habits, calendar, nutrition, activity heatmap |
+| **Home** | The dashboard grid: profile, to-do widget, quick note, live clock, a "Yesterday" insight, habits, calendar, nutrition, activity heatmap |
 | **Tasks** | Full task manager backed by **Microsoft To Do** |
 | **Habits** | Habit list with per-day-of-week scheduling and streaks, plus a 30-day **Tracker** view switched from inside the screen |
 | **Focus** | The pomodoro timer (focus + break phases) with a session-history timeline. The URL and code still call it `pomodoro` |
+| **Stats** | Focus time and habits over 7, 30 or 90 days: headline numbers, focus per day, by task, time of day, habit rates |
 | **Notes** | Every captured note as a card |
 | **Settings** | Account name, appearance (dark, glass, accent, voice), connect/disconnect integrations. Reached from the account menu, which also holds Sign out |
 
@@ -228,6 +229,8 @@ The Dashboard Project/
    ├─ components/
    │  ├─ Dashboard.tsx         # THE app UI — one large client component, every screen
    │  ├─ TimerFace.tsx         # The focus timer's display: ring, flip clock or large digits
+   │  ├─ StatsScreen.tsx       # The Stats screen: range picker, headline numbers, charts
+   │  ├─ DailyInsight.tsx      # Home's "Yesterday" card, a sentence or two about the day before
    │  └─ icons.tsx             # Every SVG icon, as small components that take SVG props
    │
    └─ lib/                     # Non-UI logic, grouped by concern
@@ -250,6 +253,7 @@ The Dashboard Project/
       │  └─ syncTasks.ts       # Push local task changes to Microsoft To Do
       ├─ settings/actions.ts   # Server Actions: update name, disconnect integrations
       ├─ fullscreen.ts         # Fullscreen API wrapper that also speaks WebKit's prefixed one
+      ├─ stats.ts              # Pure aggregation for Stats and the daily insight (unit-tested)
       └─ pomodoro.ts           # Pure helpers for (de)serializing timer state to a cookie
 ```
 
@@ -477,7 +481,7 @@ takes over from there.
 
 ### How screen switching works (shallow routing)
 
-The five screens are selected by a `screen` query param (`?screen=tasks`, etc.),
+The screens are selected by a `screen` query param (`?screen=tasks`, etc.),
 read via `useSearchParams()`. But switching screens does **not** use
 `router.push()`. Instead it calls `window.history.pushState()` directly:
 
@@ -661,6 +665,36 @@ completes, it auto-starts a break; when the break completes, it resets to focus.
   built-in fullscreen style otherwise paints the page white wherever the body
   does not reach. The timer avoids container query units and `color-mix()`
   (or gives them a fallback), since iPads on older iPadOS lack them.
+
+### Stats screen and the daily insight — derived, nothing new stored
+
+Both are computed in the browser from data the app already loads, so there is
+no new table or endpoint:
+
+- **One history, three readers.** `Dashboard` fetches every focus session once
+  (`/api/pomo-sessions?all=1`) into `allSessions`. The activity heatmap, the
+  Stats screen and the Home insight all read that one array, so their numbers
+  always agree, and a session finished on the Focus screen is appended to it
+  straight away.
+- **Habit completions cover 90 days.** `app/page.tsx` loads the last 90 days of
+  `habit_completions` (the 30-day Tracker uses the most recent 30), which is
+  what the Stats screen's longest range needs.
+- **All the arithmetic is in `lib/stats.ts`**, as pure functions with tests in
+  `lib/stats.test.ts`: totals and averages for a span, minutes per day, per task
+  and per starting hour, the focus streak, habit rates, and `dailyInsight`.
+  A session counts towards the day it *finished*, matching the heatmap.
+  A habit's rate counts only the days it was due since it was created, and
+  today only once it is done, so an unfinished morning never reads as a miss.
+- **The daily insight** is a short sentence about yesterday: the total and where
+  most of it went ("Yesterday you spent 25 min on Book reading."), then at most
+  two notes, comparing it with the week before (or calling out a record day or
+  a return after a quiet week) and counting the habits kept. With no focus
+  yesterday it points back to the last session instead. It is rebuilt once a
+  day, not on every clock tick.
+- **Charts** are plain HTML and CSS, not a library: one series in the accent
+  colour, a hairline grid, a readout on hover or keyboard focus, and a
+  "Show as table" view under each. The chosen range is remembered per browser
+  in `localStorage` (`statsRange`).
 
 ### Calendar — backed by Google Calendar
 

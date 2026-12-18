@@ -19,7 +19,9 @@ export default async function Home() {
 
   const trackerEnd = new Date();
   const trackerStart = new Date(trackerEnd);
-  trackerStart.setDate(trackerStart.getDate() - 29);
+  // 90 days of habit completions: the Habits tracker shows the last 30, the
+  // Stats screen all 90.
+  trackerStart.setDate(trackerStart.getDate() - 89);
   const toDateKey = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 

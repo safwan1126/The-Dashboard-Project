@@ -31,6 +31,9 @@ import {
 } from "@/lib/pomodoro";
 import { FULLSCREEN_EVENTS, enterFullscreen, fullscreenElement, leaveFullscreen } from "@/lib/fullscreen";
 import TimerFace from "./TimerFace";
+import StatsScreen from "./StatsScreen";
+import DailyInsight from "./DailyInsight";
+import { minutesByDay, type FocusSession } from "@/lib/stats";
 import { updateProfileName, changePassword, disconnectMicrosoft, disconnectGoogle } from "@/lib/settings/actions";
 import { signOut } from "@/app/auth/actions";
 import {
@@ -76,7 +79,7 @@ const MONTHS = [
 ];
 
 /* ---------- screens ---------- */
-type Screen = "home" | "tasks" | "habits" | "tracker" | "notes" | "pomodoro" | "settings";
+type Screen = "home" | "tasks" | "habits" | "tracker" | "notes" | "pomodoro" | "stats" | "settings";
 
 // The top-level destinations. "tracker" is a view inside Habits and "settings"
 // lives in the account menu, so neither appears here.
@@ -85,6 +88,7 @@ const NAV: { key: Screen; label: string }[] = [
   { key: "tasks", label: "Tasks" },
   { key: "habits", label: "Habits" },
   { key: "pomodoro", label: "Focus" },
+  { key: "stats", label: "Stats" },
   { key: "notes", label: "Notes" },
 ];
 
@@ -789,6 +793,7 @@ export default function Dashboard({
   // finishing a session on either ticks the habit off.
   const openTaskNames = new Set(tasks.filter((t) => !t.done).map((t) => t.name.trim().toLowerCase()));
   const pickerHabits = habitsToday.filter((h) => !h.done && !openTaskNames.has(h.name.trim().toLowerCase()));
+  const habitNamesToDo = new Set(habitsToday.filter((h) => !h.done).map((h) => h.name.trim().toLowerCase()));
 
   /* ---------- habit tracker table (last 30 days) ---------- */
   const TRACKER_DAYS = 30;
@@ -994,21 +999,19 @@ export default function Dashboard({
   /* ---------- heatmap: daily focus time from pomodoro sessions ---------- */
   // All-time focus minutes per local calendar day (keyed YYYY-MM-DD, matching
   // the pomodoro timeline's grouping). Paging is then pure client-side math.
-  const [focusByDay, setFocusByDay] = useState<Map<string, number> | null>(null);
+  // Every focus session on record, loaded once. The heatmap, the Stats screen
+  // and Home's "Yesterday" card all read this one list, so they always agree.
+  const [allSessions, setAllSessions] = useState<FocusSession[] | null>(null);
   const [heatPage, setHeatPage] = useState(0); // 0 = current 15 weeks, 1 = previous, ...
   useEffect(() => {
     getJson<PomoSessionRow[]>("/api/pomo-sessions?all=1")
       .then((rows) => {
-        const byDay = new Map<string, number>();
-        for (const r of rows) {
-          const d = new Date(r.completedAt);
-          const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-          byDay.set(key, (byDay.get(key) ?? 0) + r.duration / 60); // duration is seconds
-        }
-        setFocusByDay(byDay);
+        // duration is in seconds
+        setAllSessions(rows.map((r) => ({ task: r.taskName, completedAt: r.completedAt, duration: r.duration })));
       })
       .catch(console.error);
   }, []);
+  const focusByDay = useMemo(() => (allSessions ? minutesByDay(allSessions) : null), [allSessions]);
 
   // Build the visible 15-week window for the current page. The grid is
   // column-major (CSS: grid-auto-flow column, 7 rows): column = week, row =
@@ -1138,6 +1141,7 @@ export default function Dashboard({
 
   function recordPomoSession(task: string | null, completedAt: number, duration: number) {
     setPomoHistory(h => [...h, { task, completedAt, duration }]);
+    setAllSessions((s) => (s ? [...s, { task, completedAt, duration }] : s));
     addPomoSession(task, completedAt, duration).catch(console.error);
     completeHabitForFocus(task);
   }
@@ -1681,6 +1685,14 @@ export default function Dashboard({
 
           {/* ===== RIGHT ===== */}
           <div className="col col-right">
+            <DailyInsight
+              className="stack-insight"
+              sessions={allSessions}
+              habits={habits}
+              completed={habitCompletions}
+              now={now}
+              onOpenStats={() => setScreen("stats")}
+            />
             <div className="card stack-habits">
               <div className="card-head">
                 <div className="card-heading">
@@ -2112,6 +2124,10 @@ export default function Dashboard({
         </div>
       )}
 
+      {screen === "stats" && now && (
+        <StatsScreen sessions={allSessions} habits={habits} completed={habitCompletions} now={now} />
+      )}
+
       {screen === "notes" && (
         /* ===== NOTES SCREEN ===== */
         <div className="page wide">
@@ -2214,6 +2230,9 @@ export default function Dashboard({
                       onClick={() => { setPomoTaskName(t.name); setPomoTaskChosen(true); setPomoPickerOpen(false); }}
                     >
                       <span className="pomo-picker-name">{t.name}</span>
+                      {habitNamesToDo.has(t.name.trim().toLowerCase()) && (
+                        <span className="pomo-picker-tag" title="Ticked off for today when the session ends">Habit</span>
+                      )}
                       {t.starred && (
                         <span className="pomo-picker-pin" title="Pinned to To-Do"><PinIcon /></span>
                       )}

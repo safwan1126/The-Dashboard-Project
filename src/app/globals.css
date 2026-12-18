@@ -667,6 +667,160 @@ html[data-mood="Charcoal"] .card.primary { border-color: oklch(var(--tint) / 0.2
 .heat-nav button:hover:not(:disabled) { background: oklch(var(--tint) / 0.03); }
 .heat-nav button:disabled { opacity: 0.3; cursor: default; }
 
+/* ============ DAILY INSIGHT (home) ============ */
+.insight-lead {
+  font-family: var(--serif); font-size: var(--t-lg); line-height: 1.4;
+  color: var(--ink); text-wrap: pretty; overflow-wrap: anywhere;
+}
+/* The figures and names carry a highlighter stroke in the accent, so the
+   sentence can be skimmed for them. */
+.insight-lead strong {
+  font-weight: 700;
+  background: linear-gradient(transparent 62%, var(--sage-soft) 62%, var(--sage-soft) 92%, transparent 92%);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.insight-pending { color: var(--ink-3); }
+.insight-notes { list-style: none; display: flex; flex-direction: column; gap: var(--s-1); margin-top: var(--s-3); }
+.insight-notes li { position: relative; padding-left: var(--s-4); font-size: var(--t-sm); line-height: 1.5; color: var(--ink-2); }
+.insight-notes li::before {
+  content: ""; position: absolute; left: 0; top: 0.6em;
+  width: 6px; height: 6px; border-radius: 50%; background: var(--sage);
+}
+.insight-notes strong { font-weight: 600; color: var(--ink); }
+.insight-link {
+  margin-top: var(--s-4); padding: 0; border: none; background: none; cursor: pointer;
+  font-size: var(--t-sm); font-weight: 600; color: var(--sage-deep);
+}
+.insight-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* ============ STATS SCREEN ============ */
+/* One filter row (the range) above everything it scopes, then the headline
+   numbers, then the charts. Each chart is one series in the accent, hairline
+   grid, a readout on hover and focus, and a table view under it. */
+.st-body {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-6);
+  transition: opacity .2s;
+}
+/* While the history loads the frame holds, dimmed, rather than jumping. */
+.st-body.loading { opacity: 0.5; }
+.st-wide, .st-kpis { grid-column: 1 / -1; }
+
+.st-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-4); }
+.st-kpi {
+  display: flex; flex-direction: column; gap: var(--s-2); min-width: 0;
+  padding: var(--s-5); background: var(--card);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+/* Headline figures in the sans, with proportional digits. */
+.st-kpi-value { font-size: var(--t-xl); font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; color: var(--ink); }
+.st-delta { font-size: var(--t-sm); line-height: 1.4; color: var(--ink-3); }
+.st-delta.up { color: var(--sage-deep); }
+.st-delta.down { color: var(--rose-deep); }
+.st-empty { padding: var(--s-3) 0; font-size: var(--t-base); line-height: 1.5; color: var(--ink-3); }
+
+/* ---- column chart ---- */
+/* The left gutter holds the tick labels; the top padding leaves room for the
+   readout above the tallest column. */
+.st-chart { position: relative; padding: var(--s-7) 0 0 40px; }
+.st-plot { position: relative; height: 180px; }
+.st-grid { position: absolute; inset: 0; pointer-events: none; }
+.st-gridline { position: absolute; left: 0; right: 0; height: 1px; background: var(--line-2); }
+.st-gridline:first-child { background: var(--line); }
+.st-tick {
+  position: absolute; right: calc(100% + var(--s-2)); top: 50%; transform: translateY(-50%);
+  font-size: var(--t-xs); color: var(--ink-3); white-space: nowrap;
+}
+.st-avg { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--ink-4); z-index: 1; }
+.st-avg span {
+  position: absolute; right: 0; bottom: 2px; padding: 0 var(--s-1);
+  font-size: var(--t-xs); color: var(--ink-3); background: var(--card);
+}
+.st-cols { position: absolute; inset: 0; display: flex; align-items: flex-end; }
+/* Each column's hit area is its whole slot, not just the painted bar; the
+   1px padding either side leaves the 2px gap between neighbours. */
+.st-col {
+  position: relative; flex: 1; min-width: 0; height: 100%; padding: 0 1px;
+  display: flex; align-items: flex-end; justify-content: center;
+  border: none; background: none; cursor: default;
+}
+.st-col i {
+  display: block; width: min(24px, 100%); min-height: 2px;
+  border-radius: 4px 4px 0 0; background: var(--sage); transition: background .15s;
+}
+.st-col:hover i, .st-col.active i { background: var(--sage-deep); }
+.st-col:focus-visible { outline-offset: -2px; }
+.st-cap {
+  position: absolute; left: 50%; transform: translateX(-50%); margin-bottom: var(--s-1);
+  font-size: var(--t-xs); font-weight: 600; color: var(--ink-2); white-space: nowrap; pointer-events: none;
+}
+.st-tip {
+  position: absolute; z-index: 3; transform: translateX(-50%); margin-bottom: var(--s-2);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: var(--s-1) var(--s-3); white-space: nowrap; pointer-events: none;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-xs); box-shadow: var(--shadow);
+}
+.st-tip.left { transform: translateX(-16px); align-items: flex-start; }
+.st-tip.right { transform: translateX(calc(-100% + 16px)); align-items: flex-end; }
+.st-tip b { font-size: var(--t-base); font-weight: 600; color: var(--ink); }
+.st-tip span { font-size: var(--t-xs); color: var(--ink-3); }
+.st-axis { display: flex; margin-top: var(--s-2); }
+.st-axis span { position: relative; flex: 1; min-width: 0; height: 1.5em; }
+.st-axis b {
+  position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  font-size: var(--t-xs); font-weight: 400; color: var(--ink-3);
+}
+/* Where columns are narrower than their labels, the labels at either end
+   tuck inside the plot instead of hanging past it. */
+.st-axis.dense span:first-child b { left: 0; transform: none; }
+.st-axis.dense span:last-child b { left: auto; right: 0; transform: none; }
+
+/* ---- ranked bars and meters ---- */
+.st-bars, .st-meters { list-style: none; display: flex; flex-direction: column; gap: var(--s-3); }
+.st-bar-row, .st-meter {
+  display: grid; align-items: center; gap: var(--s-2) var(--s-3);
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) auto;
+}
+.st-meter { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 7.5rem 6rem; }
+.st-bar-name { font-size: var(--t-base); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-bar-name.muted { color: var(--ink-3); }
+.st-bar-track { display: block; height: 10px; }
+/* Ranked bars grow from a square baseline to a rounded end. */
+.st-bar-track > i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--sage); }
+/* A meter's unfilled track is a lighter step of the same ramp. */
+.st-meter .st-bar-track { border-radius: 4px; background: var(--sage-faint); }
+.st-meter .st-bar-track > i { border-radius: 4px; }
+.st-bar-value { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.st-meter .st-bar-value { justify-content: flex-end; }
+.st-bar-value small { font-size: var(--t-xs); font-weight: 400; color: var(--ink-3); }
+.st-meter-streak { font-size: var(--t-sm); color: var(--ink-3); text-align: right; white-space: nowrap; }
+
+/* ---- table view ---- */
+.st-table { margin-top: var(--s-4); }
+.st-table summary { width: fit-content; cursor: pointer; font-size: var(--t-sm); color: var(--ink-3); }
+.st-table summary:hover { color: var(--ink); }
+.st-table-scroll { overflow-x: auto; margin-top: var(--s-3); }
+.st-table table { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
+.st-table caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.st-table th {
+  padding: var(--s-1) var(--s-2); text-align: left; border-bottom: 1px solid var(--line);
+  font-size: var(--t-xs); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3);
+}
+.st-table th:not(:first-child), .st-table td.num { text-align: right; }
+.st-table td { padding: var(--s-1) var(--s-2); border-bottom: 1px solid var(--line-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 899px) {
+  .st-body { grid-template-columns: minmax(0, 1fr); }
+  .st-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  /* Name and figure on one line, the bar under them at full width. */
+  .st-bar-row, .st-meter { grid-template-columns: minmax(0, 1fr) auto; }
+  .st-bar-row .st-bar-track, .st-meter .st-bar-track { grid-column: 1 / -1; grid-row: 2; }
+  .st-meter-streak { display: none; }
+  .st-kpi { padding: var(--s-4); }
+  .st-kpi-value { font-size: var(--t-lg); }
+}
+
 /* ============ SCREEN SHELL (Tasks, Habits, Notes, Settings) ============ */
 .page { max-width: 720px; margin: 0 auto; padding-bottom: var(--s-8); }
 .page.wide { max-width: 1100px; }
@@ -1382,11 +1536,12 @@ html[data-mood="Charcoal"] .pomo-page { --flip-bg: var(--sage-faint); --flip-fg:
   .col { display: contents; }
   .stack-clock { order: 1; }
   .stack-next-up { order: 2; }
-  .stack-todo { order: 3; }
-  .stack-calendar { order: 4; }
-  .stack-habits { order: 5; }
-  .stack-note { order: 6; }
-  .stack-activity { order: 7; }
+  .stack-insight { order: 3; }
+  .stack-todo { order: 4; }
+  .stack-calendar { order: 5; }
+  .stack-habits { order: 6; }
+  .stack-note { order: 7; }
+  .stack-activity { order: 8; }
 }
 
 /* Phones: the nav drops under the brand and gets its own scrolling track. */
