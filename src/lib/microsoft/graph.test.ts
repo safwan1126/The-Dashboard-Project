@@ -21,8 +21,9 @@ describe("graphGetAll", () => {
 
     expect(items.map((i) => i.id)).toEqual(["a", "b", "c"]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    // The first request asks for a page size; the next link is used as given.
-    expect(fetchMock.mock.calls[0][0]).toBe("https://graph/tasks?$top=100");
+    // The first request is the URL as given, with no page size added; the next
+    // link is used as given too.
+    expect(fetchMock.mock.calls[0][0]).toBe("https://graph/tasks");
     expect(fetchMock.mock.calls[1][0]).toBe("https://graph/tasks?skiptoken=2");
   });
 

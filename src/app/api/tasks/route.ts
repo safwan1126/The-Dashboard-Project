@@ -17,6 +17,12 @@ export async function GET() {
     });
   } catch (err) {
     console.error("[GET /api/tasks]", err);
-    return Response.json({ error: "failed to fetch tasks" }, { status: 500 });
+    // The cause (e.g. "Graph 400 for https://graph.microsoft.com/...") rides
+    // along, so a failed load can be diagnosed by opening /api/tasks.
+    const detail = err instanceof Error ? err.message : String(err);
+    return Response.json({ error: "failed to fetch tasks", detail }, {
+      status: 500,
+      headers: { "Cache-Control": "private, no-store" },
+    });
   }
 }

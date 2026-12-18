@@ -14,9 +14,10 @@ type Page<T> = { value?: T[]; "@odata.nextLink"?: string };
 /** Every item in a Graph collection, following `@odata.nextLink` to the end. */
 export async function graphGetAll<T>(url: string, accessToken: string): Promise<T[]> {
   const items: T[] = [];
-  // Asking for a page size explicitly also matters: without `$top`, the lists
-  // endpoint has been seen to stop early and leave out the next link.
-  let next: string | undefined = url + (url.includes("?") ? "&" : "?") + "$top=100";
+  // The first request is exactly the one the app has always made. Adding `$top`
+  // to ask for bigger pages coincided with the task list loading empty in
+  // production, so the page size is left to Graph and the next links do the rest.
+  let next: string | undefined = url;
   // A guard against a server that keeps handing back a next link.
   for (let page = 0; next && page < 50; page++) {
     const res: Response = await fetch(next, { headers: { Authorization: `Bearer ${accessToken}` } });

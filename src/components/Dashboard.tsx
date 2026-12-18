@@ -549,7 +549,11 @@ export default function Dashboard({
         setTasks((prev) => [...remote, ...prev.filter((t) => !t.msId && !remoteNames.has(t.name))]);
         isFirstRender.current = false;
       })
-      .catch(console.error);
+      .catch((err) => {
+        // Say so, rather than let a failed load pass for an empty list.
+        console.error("Failed to load tasks", err);
+        setSyncStatus("error");
+      });
   }, []);
 
   // The latest tasks, for a sync that starts after the render that queued it.
