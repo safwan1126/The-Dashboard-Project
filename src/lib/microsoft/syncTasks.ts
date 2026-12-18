@@ -1,6 +1,7 @@
 "use server";
 
 import { getAccessToken } from "./getAccessToken";
+import { LIST_NAME, TODO_LISTS as GRAPH, findListId, graphGetAll } from "./graph";
 
 type Task = { msId?: string; name: string; time: string; done: boolean; starred: boolean };
 
@@ -12,21 +13,14 @@ export type SyncResult = { success: boolean; error?: string; ids?: SyncedId[] };
 
 type MsTask = { id: string; title: string; status: string };
 
-const LIST_NAME = "LifeOS";
-const GRAPH = "https://graph.microsoft.com/v1.0/me/todo/lists";
-
 function statusFor(done: boolean) {
   return done ? "completed" : "notStarted";
 }
 
 // Get or create the LifeOS task list in Microsoft To Do
 async function getOrCreateList(accessToken: string): Promise<string> {
-  const res = await fetch(GRAPH, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  const data = await res.json();
-  const existing = data.value?.find((l: { displayName: string; id: string }) => l.displayName === LIST_NAME);
-  if (existing) return existing.id;
+  const existing = await findListId(accessToken);
+  if (existing) return existing;
 
   // Create the list if it doesn't exist
   const createRes = await fetch(GRAPH, {
@@ -62,11 +56,9 @@ export async function syncTasksToMicrosoft(tasks: Task[]): Promise<SyncResult> {
       "Content-Type": "application/json",
     };
 
-    const existingRes = await fetch(`${GRAPH}/${listId}/tasks`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    const existingData = await existingRes.json();
-    const existingTasks: MsTask[] = existingData.value ?? [];
+    // The whole list: a task missing from a partial read would be taken for
+    // a new one and created again.
+    const existingTasks = await graphGetAll<MsTask>(`${GRAPH}/${listId}/tasks`, accessToken);
     const byId = new Map(existingTasks.map((t) => [t.id, t]));
     // Only consulted for a task that has no id of its own yet: matching on
     // title there keeps a task that already exists in To Do (added on the

@@ -1,32 +1,21 @@
 import { getAccessToken } from "./getAccessToken";
+import { TODO_LISTS, findListId, graphGetAll } from "./graph";
 import type { RemoteTask } from "./types";
 
 export type { RemoteTask };
 
 type MsTask = { id: string; title: string; status: string };
 
-const LIST_NAME = "LifeOS";
-
 export async function fetchMicrosoftTasks(): Promise<RemoteTask[]> {
   const accessToken = await getAccessToken();
   if (!accessToken) return [];
 
-  // Find the LifeOS list
-  const listsRes = await fetch("https://graph.microsoft.com/v1.0/me/todo/lists", {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  const listsData = await listsRes.json();
-  const list = listsData.value?.find((l: { displayName: string }) => l.displayName === LIST_NAME);
-  if (!list) return [];
+  const listId = await findListId(accessToken);
+  if (!listId) return [];
 
-  // Fetch all tasks in the list
-  const tasksRes = await fetch(
-    `https://graph.microsoft.com/v1.0/me/todo/lists/${list.id}/tasks`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  const tasksData = await tasksRes.json();
-
-  return (tasksData.value ?? []).map((t: MsTask) => ({
+  // Every task in the list, not just the first page of ten.
+  const tasks = await graphGetAll<MsTask>(`${TODO_LISTS}/${listId}/tasks`, accessToken);
+  return tasks.map((t) => ({
     id: t.id,
     name: t.title,
     done: t.status === "completed",

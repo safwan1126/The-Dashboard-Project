@@ -1280,6 +1280,18 @@ html[data-mood="Charcoal"] .pomo-page { --flip-bg: var(--sage-faint); --flip-fg:
 .pomo-picker-item:last-child { border-bottom: none; }
 .pomo-picker-item:hover { background: oklch(var(--tint) / 0.05); }
 .pomo-picker-item.active { color: var(--sage-deep); font-weight: 600; }
+.pomo-picker-label {
+  padding: var(--s-4) var(--s-4) var(--s-1); border-bottom: 1px solid var(--line-2);
+  font-size: var(--t-xs); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3);
+}
+.pomo-picker-label span {
+  display: block; margin-top: 2px;
+  font-weight: 400; letter-spacing: 0; text-transform: none;
+}
+.pomo-picker-tag {
+  flex-shrink: 0; padding: 1px var(--s-2); border-radius: 999px;
+  font-size: var(--t-xs); font-weight: 600; color: var(--sage-deep); background: var(--sage-faint);
+}
 
 /* ============ SETTINGS SCREEN ============ */
 .settings-section { margin-bottom: var(--s-7); }

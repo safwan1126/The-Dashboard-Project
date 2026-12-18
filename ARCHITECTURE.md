@@ -245,6 +245,7 @@ The Dashboard Project/
       │  └─ fetchEvents.ts     # Fetch a day of Google Calendar events
       ├─ microsoft/
       │  ├─ getAccessToken.ts  # Refresh-token -> access-token exchange (rotates token)
+      │  ├─ graph.ts           # Paged Graph reads (follows @odata.nextLink) + finding the LifeOS list
       │  ├─ fetchTasks.ts      # Read tasks from the "LifeOS" To Do list
       │  └─ syncTasks.ts       # Push local task changes to Microsoft To Do
       ├─ settings/actions.ts   # Server Actions: update name, disconnect integrations
@@ -533,12 +534,20 @@ Tasks are **not stored in Supabase**. They live in the user's **Microsoft To Do*
 account, in a list named `"LifeOS"`. The flow:
 
 - **On mount**, if Microsoft is connected, `fetchMicrosoftTasks()` pulls the
-  current tasks from the `LifeOS` list into local `tasks` state.
+  current tasks from the `LifeOS` list into local `tasks` state. A task typed
+  before that load comes back (it has no id yet) is kept, not replaced.
+- **Graph pages its results**, ten tasks at a time. Both the load and the sync
+  read the whole list through `graphGetAll` in `lib/microsoft/graph.ts`, which
+  follows `@odata.nextLink` and throws on an error. Reading only the first page
+  used to hide every task past the tenth (completed ones count) and had the
+  sync create those tasks again in To Do on every pass.
 - **Every change** to `tasks` (add/toggle/rename/delete) triggers an effect that calls
   `syncTasksToMicrosoft(tasks)` — pushing the changes back. A `useTransition`
   drives the "Syncing…/Synced!/Sync failed" status pill. An `isFirstRender` ref
   skips syncing on the very first load (so the initial fetch doesn't immediately
-  echo back).
+  echo back). Syncs are queued one at a time (`syncChain`), each pushing the
+  latest tasks: two in flight at once each took the other's new task for a
+  missing one and both created it.
 - **"Pinned" tasks** are the ones shown in the home to-do widget. Microsoft To
   Do has no "pinned" concept, so the starred/pinned flag **can't round-trip
   through the sync**. It lives in Supabase instead, in `task_pins`, so a pin
@@ -591,6 +600,12 @@ Habits persist in the `habits` table; daily completion is tracked in
 - **Optimistic UI:** toggling updates local state immediately, *then* fires the
   Server Action in the background (the result isn't awaited before the UI
   changes). Same for add/delete/frequency edits. This makes the UI feel instant.
+- **Ticked off by the focus timer:** the Focus screen's task picker lists the
+  habits still to do today under the To Do tasks. When a focus session ends
+  (run out or skipped to the end), `completeHabitForFocus` ticks off the
+  undone habit whose name matches the session's task, case-insensitively, so a
+  To Do task called "Book reading" counts for the habit of that name too. If
+  the save fails, the tick is taken back.
 
 ### Pomodoro — backed by Supabase (history) + a cookie (live timer)
 

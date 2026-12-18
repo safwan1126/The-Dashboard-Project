@@ -531,37 +531,57 @@ export default function Dashboard({
     ready
       .then(() => getJson<PinnedTask[]>("/api/tasks"))
       .then((remoteTasks) => {
-        setTasks(remoteTasks.map((rt) => ({
+        const remote: Task[] = remoteTasks.map((rt) => ({
           msId: rt.id,
           name: rt.name,
           time: NO_TIME,
           done: rt.done,
           starred: rt.pinned,
-        })));
+        }));
+        // A task typed while this fetch was in flight has no id yet and is not
+        // in the response (unless its sync already landed, when it is matched
+        // by name). Replacing the list outright used to drop it.
+        const remoteNames = new Set(remote.map((t) => t.name));
+        setTasks((prev) => [...remote, ...prev.filter((t) => !t.msId && !remoteNames.has(t.name))]);
         isFirstRender.current = false;
       })
       .catch(console.error);
   }, []);
+
+  // The latest tasks, for a sync that starts after the render that queued it.
+  const tasksRef = useRef(tasks);
+  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
+  // Syncs run one at a time. Two at once (adding tasks in quick succession)
+  // each saw the other's new task as missing from To Do and both created it.
+  const syncChain = useRef<Promise<void>>(Promise.resolve());
 
   // Auto-sync to Microsoft on every task change (skip the initial fetch)
   useEffect(() => {
     if (isFirstRender.current) { isFirstRender.current = false; return; }
     if (skipNextSync.current) { skipNextSync.current = false; return; }
     if (!microsoftConnected) return;
-    startSync(async () => {
-      const result = await syncTasksToMicrosoft(tasks);
-      // The sync matches on the Microsoft id, so a task that was just typed
-      // needs the id it was given attached before the next pass — otherwise it
-      // would be matched by title, which a rename breaks.
-      const ids = result.ids ?? [];
-      if (ids.length > 0) {
-        const msIdByName = new Map(ids.map((i) => [i.name, i.msId]));
-        skipNextSync.current = true;
-        setTasks((prev) => prev.map((t) => (t.msId ? t : { ...t, msId: msIdByName.get(t.name) })));
+    const run = () => new Promise<void>((done) => startSync(async () => {
+      try {
+        const result = await syncTasksToMicrosoft(tasksRef.current);
+        // The sync matches on the Microsoft id, so a task that was just typed
+        // needs the id it was given attached before the next pass — otherwise it
+        // would be matched by title, which a rename breaks.
+        const ids = result.ids ?? [];
+        if (ids.length > 0) {
+          const msIdByName = new Map(ids.map((i) => [i.name, i.msId]));
+          skipNextSync.current = true;
+          setTasks((prev) => prev.map((t) => (t.msId ? t : { ...t, msId: msIdByName.get(t.name) })));
+        }
+        setSyncStatus(result.success ? "success" : "error");
+      } catch (err) {
+        console.error("[task sync]", err);
+        setSyncStatus("error");
+      } finally {
+        setTimeout(() => setSyncStatus("idle"), 3000);
+        done();
       }
-      setSyncStatus(result.success ? "success" : "error");
-      setTimeout(() => setSyncStatus("idle"), 3000);
-    });
+    }));
+    syncChain.current = syncChain.current.then(run);
   }, [tasks]);
 
   const starredTasks = tasks.filter((t) => t.starred);
@@ -719,6 +739,34 @@ export default function Dashboard({
     const newStrk = await toggleHabitTodayAction(id, h.done);
     setHabits((prev) => prev.map((x) => (x.id === id ? { ...x, strk: newStrk } : x)));
   }
+  // The latest habits, for the focus timer's finish callback: it is set up
+  // once per phase and would otherwise see the habits as they were then.
+  const habitsRef = useRef(habits);
+  useEffect(() => { habitsRef.current = habits; }, [habits]);
+
+  // Finishing a focus session on a habit ("Book reading") ticks it off for
+  // today. Matched by name, so a To Do task of the same name counts too.
+  function completeHabitForFocus(taskName: string | null) {
+    const name = taskName?.trim().toLowerCase();
+    if (!name) return;
+    const h = habitsRef.current.find((x) => !x.done && x.name.trim().toLowerCase() === name);
+    if (!h) return;
+    setHabits((prev) => prev.map((x) => (x.id === h.id ? { ...x, done: true } : x)));
+    setHabitCompletions((prev) => new Set(prev).add(`${h.id}|${dateKey(new Date())}`));
+    toggleHabitTodayAction(h.id, false)
+      .then((strk) => setHabits((prev) => prev.map((x) => (x.id === h.id ? { ...x, strk } : x))))
+      .catch((err) => {
+        console.error("Failed to complete habit from focus", err);
+        // Put the checkbox back as it was, rather than show a tick that wasn't saved.
+        setHabits((prev) => prev.map((x) => (x.id === h.id ? { ...x, done: false } : x)));
+        setHabitCompletions((prev) => {
+          const next = new Set(prev);
+          next.delete(`${h.id}|${dateKey(new Date())}`);
+          return next;
+        });
+      });
+  }
+
   function deleteHabit(id: string) {
     setHabits((prev) => prev.filter((h) => h.id !== id));
     deleteHabitAction(id);
@@ -736,6 +784,11 @@ export default function Dashboard({
   const habitsToday = habits.filter((h) => h.frequency.includes(todayDow));
   const habitsDone = habitsToday.filter((h) => h.done).length;
   const habitsPct = habitsToday.length ? Math.round((habitsDone / habitsToday.length) * 100) : 0;
+  // Habits still to do today, offered in the focus timer's task picker. One
+  // that shares its name with an open To Do task is listed once, as the task:
+  // finishing a session on either ticks the habit off.
+  const openTaskNames = new Set(tasks.filter((t) => !t.done).map((t) => t.name.trim().toLowerCase()));
+  const pickerHabits = habitsToday.filter((h) => !h.done && !openTaskNames.has(h.name.trim().toLowerCase()));
 
   /* ---------- habit tracker table (last 30 days) ---------- */
   const TRACKER_DAYS = 30;
@@ -1086,6 +1139,7 @@ export default function Dashboard({
   function recordPomoSession(task: string | null, completedAt: number, duration: number) {
     setPomoHistory(h => [...h, { task, completedAt, duration }]);
     addPomoSession(task, completedAt, duration).catch(console.error);
+    completeHabitForFocus(task);
   }
 
   useEffect(() => {
@@ -2163,6 +2217,22 @@ export default function Dashboard({
                       {t.starred && (
                         <span className="pomo-picker-pin" title="Pinned to To-Do"><PinIcon /></span>
                       )}
+                    </button>
+                  ))}
+                  {pickerHabits.length > 0 && (
+                    <div className="pomo-picker-label">
+                      Today&apos;s habits
+                      <span>Ticked off for today when the session ends</span>
+                    </div>
+                  )}
+                  {pickerHabits.map((h) => (
+                    <button
+                      key={"habit-" + h.id}
+                      className={"pomo-picker-item" + (pomoTaskName === h.name ? " active" : "")}
+                      onClick={() => { setPomoTaskName(h.name); setPomoTaskChosen(true); setPomoPickerOpen(false); }}
+                    >
+                      <span className="pomo-picker-name">{h.name}</span>
+                      <span className="pomo-picker-tag">Habit</span>
                     </button>
                   ))}
                 </div>
